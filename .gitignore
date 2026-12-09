@@ -1,16 +1,23 @@
-
 # Dependencies
 node_modules/
 
 # Environment variables
 .env
+*.env.local
 
-# Build files
+# Uploaded user files (keep directory structure)
+backend/uploads/*
+!backend/uploads/.gitkeep
+
+# Build outputs
 dist/
 build/
 
 # Logs
 *.log
+npm-debug.log*
 
-# Editor files
+# Editor & OS files
 .vscode/
+.DS_Store
+Thumbs.db

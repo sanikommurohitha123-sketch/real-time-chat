@@ -1,5 +1,15 @@
-
 const mongoose = require("mongoose");
+
+const attachmentSchema = new mongoose.Schema(
+  {
+    url: { type: String, required: true },
+    fileName: { type: String, required: true },
+    fileType: { type: String, required: true },
+    fileSize: { type: Number, required: true },
+    isImage: { type: Boolean, default: false }
+  },
+  { _id: false }
+);
 
 const groupMessageSchema = new mongoose.Schema(
   {
@@ -15,11 +25,53 @@ const groupMessageSchema = new mongoose.Schema(
     },
     message: {
       type: String,
-      required: true,
+      trim: true,
+      default: "",
+      maxlength: [5000, "Message cannot exceed 5000 characters"]
+    },
+    attachment: {
+      type: attachmentSchema,
+      default: null
+    },
+    clientMessageId: {
+      type: String,
       trim: true
-    }
+    },
+    deliveredTo: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "User"
+      }
+    ],
+    readBy: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "User"
+      }
+    ]
   },
-  { timestamps: true }
+  {
+    timestamps: true
+  }
+);
+
+groupMessageSchema.pre("validate", function () {
+  const hasText = Boolean(this.message && this.message.trim().length > 0);
+  const hasAttachment = Boolean(this.attachment && this.attachment.url);
+
+  if (!hasText && !hasAttachment) {
+    this.invalidate("message", "Message text or attachment is required");
+  }
+});
+
+// Compound indexes for group history and reconnection deduplication
+groupMessageSchema.index({ group: 1, createdAt: 1 });
+groupMessageSchema.index(
+  { sender: 1, clientMessageId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { clientMessageId: { $type: "string" } }
+  }
 );
 
 module.exports = mongoose.model("GroupMessage", groupMessageSchema);

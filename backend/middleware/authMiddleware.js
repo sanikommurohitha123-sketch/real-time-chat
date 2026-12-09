@@ -1,35 +1,24 @@
-
 const jwt = require("jsonwebtoken");
+const AppError = require("../utils/AppError");
 
 const authMiddleware = (req, res, next) => {
   try {
-    // Get token from request header
     const authHeader = req.headers.authorization;
 
     if (!authHeader || !authHeader.startsWith("Bearer ")) {
-      return res.status(401).json({
-        message: "Access denied. No token provided."
-      });
+      return next(new AppError("Access denied. No token provided.", 401));
     }
 
     const token = authHeader.split(" ")[1];
+    if (!token) {
+      return next(new AppError("Access denied. Invalid token format.", 401));
+    }
 
-    // Verify token
-    const decoded = jwt.verify(
-      token,
-      process.env.JWT_SECRET
-    );
-
-    // Store user ID in request
-    req.user = decoded;
-
-    // Allow next operation
+    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    req.user = { id: decoded.id };
     next();
-
   } catch (error) {
-    return res.status(401).json({
-      message: "Invalid or expired token"
-    });
+    next(new AppError("Invalid or expired token", 401));
   }
 };
 
