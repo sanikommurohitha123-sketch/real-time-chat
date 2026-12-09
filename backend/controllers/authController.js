@@ -1,6 +1,7 @@
 const bcrypt = require("bcryptjs");
 const crypto = require("crypto");
 const jwt = require("jsonwebtoken");
+const nodemailer = require("nodemailer");
 const User = require("../models/User");
 const AppError = require("../utils/AppError");
 const { isValidEmail } = require("../utils/validators");
@@ -21,7 +22,41 @@ const getClientBaseUrl = (req) => {
   return reqOrigin || "http://localhost:5173";
 };
 
+const buildResetEmailHtml = (name, resetUrl) =>
+  `<p>Hi ${name},</p><p>We received a request to reset your Real-Time Chat password. Click the link below to choose a new password (valid for 15 minutes):</p><p><a href="${resetUrl}">${resetUrl}</a></p><p>If you didn't request this, you can safely ignore this email.</p>`;
+
+const hasEmailProvider = () =>
+  Boolean((process.env.SMTP_USER && process.env.SMTP_PASS) || process.env.RESEND_API_KEY);
+
 const sendResetEmail = async ({ to, name, resetUrl }) => {
+  const subject = "Reset your Real-Time Chat password";
+  const html = buildResetEmailHtml(name, resetUrl);
+
+  // 1. Prefer SMTP (e.g. Gmail App Password) when configured so any recipient email works
+  if (process.env.SMTP_USER && process.env.SMTP_PASS) {
+    const port = Number(process.env.SMTP_PORT) || 587;
+    const transporter = nodemailer.createTransport({
+      host: process.env.SMTP_HOST || "smtp.gmail.com",
+      port,
+      secure: port === 465,
+      auth: {
+        user: process.env.SMTP_USER,
+        pass: process.env.SMTP_PASS
+      },
+      connectionTimeout: 10000,
+      greetingTimeout: 10000
+    });
+
+    await transporter.sendMail({
+      from: process.env.EMAIL_FROM || `Real-Time Chat <${process.env.SMTP_USER}>`,
+      to,
+      subject,
+      html
+    });
+    return true;
+  }
+
+  // 2. Fallback to Resend HTTPS API if configured
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) return false;
 
@@ -32,12 +67,7 @@ const sendResetEmail = async ({ to, name, resetUrl }) => {
       Authorization: `Bearer ${apiKey}`,
       "Content-Type": "application/json"
     },
-    body: JSON.stringify({
-      from,
-      to: [to],
-      subject: "Reset your Real-Time Chat password",
-      html: `<p>Hi ${name},</p><p>We received a request to reset your password. Click the link below to choose a new password (valid for 15 minutes):</p><p><a href="${resetUrl}">${resetUrl}</a></p><p>If you didn't request this, you can safely ignore this email.</p>`
-    })
+    body: JSON.stringify({ from, to: [to], subject, html })
   });
 
   if (!response.ok) {
@@ -186,7 +216,7 @@ const forgotPassword = async (req, res, next) => {
 
     const resetUrl = `${getClientBaseUrl(req)}/reset-password?token=${rawToken}`;
 
-    if (process.env.RESEND_API_KEY) {
+    if (hasEmailProvider()) {
       await sendResetEmail({ to: user.email, name: user.name, resetUrl });
       return res.status(200).json({
         message: "If an account with that email exists, a password reset link has been sent to your email."
@@ -195,7 +225,7 @@ const forgotPassword = async (req, res, next) => {
 
     console.log(`Password reset link for ${user.email}: ${resetUrl}`);
     return res.status(200).json({
-      message: "Password reset link generated (demo mode — configure RESEND_API_KEY for email delivery).",
+      message: "Password reset link generated (demo mode — configure SMTP or RESEND_API_KEY for email delivery).",
       resetUrl
     });
   } catch (error) {
