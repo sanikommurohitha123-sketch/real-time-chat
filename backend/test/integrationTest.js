@@ -180,7 +180,24 @@ async function runTests() {
     assert.strictEqual(ack2.ok, true);
     assert.strictEqual(ack2.deduplicated, true);
     assert.strictEqual(ack2.message._id, ack1.message._id);
-    console.log("✓ Private message + reconnection deduplication passed");
+
+    // Reply-to-message check (Bob replies to Alice's message)
+    const replyAck = await new Promise((resolve) => {
+      bobSocket.emit(
+        "sendMessage",
+        {
+          receiver: aliceId,
+          message: "Got your attachment!",
+          replyToMessageId: receivedMsg._id,
+          clientMessageId: `reply-${unique}`
+        },
+        resolve
+      );
+    });
+    assert.strictEqual(replyAck.ok, true);
+    assert.strictEqual(replyAck.message.replyTo?.messageId, receivedMsg._id);
+    assert.strictEqual(replyAck.message.replyTo?.message, "Hi Bob with attachment");
+    console.log("✓ Private message, reply-to-message & reconnection deduplication passed");
 
     // 9. Delivery & Read Receipts
     const readStatusPromise = new Promise((resolve) => {

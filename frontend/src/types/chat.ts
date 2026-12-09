@@ -20,12 +20,21 @@ export interface Attachment {
   isImage: boolean;
 }
 
+export interface ReplyPreview {
+  messageId: string;
+  senderId: string;
+  senderName: string;
+  message: string;
+  attachment?: Attachment | null;
+}
+
 export interface PrivateMessage {
   _id: string;
   sender: string | User;
   receiver: string | User;
   message: string;
   attachment?: Attachment | null;
+  replyTo?: ReplyPreview | null;
   clientMessageId?: string;
   delivered: boolean;
   deliveredAt?: string | null;
@@ -55,6 +64,7 @@ export interface GroupMessage {
   sender: string | User;
   message: string;
   attachment?: Attachment | null;
+  replyTo?: ReplyPreview | null;
   clientMessageId?: string;
   deliveredTo?: string[];
   readBy?: string[];

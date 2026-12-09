@@ -11,6 +11,17 @@ const attachmentSchema = new mongoose.Schema(
   { _id: false }
 );
 
+const replyToSchema = new mongoose.Schema(
+  {
+    messageId: { type: mongoose.Schema.Types.ObjectId, required: true },
+    senderId: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+    senderName: { type: String, required: true, trim: true },
+    message: { type: String, trim: true, default: "" },
+    attachment: { type: attachmentSchema, default: null }
+  },
+  { _id: false }
+);
+
 const groupMessageSchema = new mongoose.Schema(
   {
     group: {
@@ -31,6 +42,10 @@ const groupMessageSchema = new mongoose.Schema(
     },
     attachment: {
       type: attachmentSchema,
+      default: null
+    },
+    replyTo: {
+      type: replyToSchema,
       default: null
     },
     clientMessageId: {

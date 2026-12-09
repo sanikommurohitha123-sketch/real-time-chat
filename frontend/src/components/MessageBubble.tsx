@@ -1,21 +1,39 @@
-import { Check, CheckCheck, Clock, Download, FileText } from "lucide-react";
+import { useRef, useState } from "react";
+import { Check, CheckCheck, Clock, Download, FileText, Reply } from "lucide-react";
 import type { GroupMessage, PrivateMessage } from "../types/chat";
 import { getAssetUrl } from "../services/api";
 import { formatFileSize, formatMessageTime, getId } from "../utils/formatters";
 
 interface MessageBubbleProps {
   message: PrivateMessage | GroupMessage;
+  currentUserId: string;
   isOwnMessage: boolean;
   isGroupChat: boolean;
+  isHighlighted?: boolean;
   onImageClick: (url: string, fileName: string) => void;
+  onReply: (message: PrivateMessage | GroupMessage) => void;
+  onJumpToMessage?: (messageId: string) => void;
 }
+
+const SWIPE_THRESHOLD = 44;
+const MAX_DRAG_OFFSET = 64;
 
 export function MessageBubble({
   message,
+  currentUserId,
   isOwnMessage,
   isGroupChat,
-  onImageClick
+  isHighlighted,
+  onImageClick,
+  onReply,
+  onJumpToMessage
 }: MessageBubbleProps) {
+  const [dragOffset, setDragOffset] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
+
+  const dragStartRef = useRef<{ x: number; y: number; active: boolean } | null>(null);
+  const suppressClickRef = useRef(false);
+
   const senderName =
     typeof message.sender === "object" && message.sender?.name
       ? message.sender.name
@@ -23,6 +41,80 @@ export function MessageBubble({
 
   const attachment = message.attachment;
   const assetUrl = attachment?.url ? getAssetUrl(attachment.url) : "";
+  const replyTo = message.replyTo;
+
+  const replyAuthorLabel = replyTo
+    ? getId(replyTo.senderId) === currentUserId
+      ? "You"
+      : replyTo.senderName
+    : "";
+
+  const replyPreviewText = replyTo
+    ? replyTo.message?.trim()
+      ? replyTo.message
+      : replyTo.attachment
+        ? replyTo.attachment.isImage
+          ? "📷 Photo"
+          : `📎 ${replyTo.attachment.fileName}`
+        : "Message"
+    : "";
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 && e.pointerType === "mouse") return;
+    if ((e.target as HTMLElement).closest("a, button")) return;
+
+    dragStartRef.current = { x: e.clientX, y: e.clientY, active: false };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const start = dragStartRef.current;
+    if (!start) return;
+
+    const dx = e.clientX - start.x;
+    const dy = e.clientY - start.y;
+
+    if (!start.active) {
+      if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) {
+        dragStartRef.current = null;
+        return;
+      }
+      if (Math.abs(dx) < 8) return;
+      start.active = true;
+      setIsDragging(true);
+      suppressClickRef.current = true;
+    }
+
+    // Incoming bubbles drag right; own bubbles can drag left or right
+    const clamped = isOwnMessage
+      ? Math.max(-MAX_DRAG_OFFSET, Math.min(MAX_DRAG_OFFSET, dx))
+      : Math.max(0, Math.min(MAX_DRAG_OFFSET, dx));
+
+    setDragOffset(clamped);
+  };
+
+  const finishDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    const start = dragStartRef.current;
+    if (!start) return;
+
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+
+    if (start.active && Math.abs(dragOffset) >= SWIPE_THRESHOLD) {
+      onReply(message);
+    }
+
+    dragStartRef.current = null;
+    setIsDragging(false);
+    setDragOffset(0);
+
+    if (suppressClickRef.current) {
+      window.setTimeout(() => {
+        suppressClickRef.current = false;
+      }, 50);
+    }
+  };
 
   const renderPrivateStatus = () => {
     if (isGroupChat || !isOwnMessage) return null;
@@ -91,18 +183,70 @@ export function MessageBubble({
     );
   };
 
+  const dragProgress = Math.min(1, Math.abs(dragOffset) / SWIPE_THRESHOLD);
+
   return (
-    <div className={`message-row ${isOwnMessage ? "own" : "incoming"}`}>
-      <div className={`message-bubble ${isOwnMessage ? "own-message" : "received-message"}`}>
+    <div
+      data-message-id={message._id}
+      className={`message-row ${isOwnMessage ? "own" : "incoming"} ${isHighlighted ? "highlighted" : ""}`}
+    >
+      {dragOffset !== 0 && (
+        <div
+          className={`swipe-reply-indicator ${dragOffset < 0 ? "right" : "left"} ${dragProgress >= 1 ? "ready" : ""}`}
+          style={{ opacity: dragProgress }}
+          aria-hidden="true"
+        >
+          <Reply size={16} />
+        </div>
+      )}
+
+      {isOwnMessage && (
+        <button
+          type="button"
+          className="bubble-reply-btn"
+          onClick={() => onReply(message)}
+          title="Reply (or drag message)"
+          aria-label="Reply to message"
+        >
+          <Reply size={15} />
+        </button>
+      )}
+
+      <div
+        className={`message-bubble ${isOwnMessage ? "own-message" : "received-message"} ${isDragging ? "dragging" : ""}`}
+        style={{
+          transform: dragOffset !== 0 ? `translateX(${dragOffset}px)` : undefined
+        }}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={finishDrag}
+        onPointerCancel={finishDrag}
+      >
         {isGroupChat && !isOwnMessage && (
           <div className="message-sender-name">{senderName}</div>
+        )}
+
+        {replyTo && (
+          <button
+            type="button"
+            className="quoted-reply-box"
+            onClick={() => onJumpToMessage?.(replyTo.messageId)}
+            title="Jump to replied message"
+          >
+            <span className="quoted-reply-author">{replyAuthorLabel}</span>
+            <span className="quoted-reply-text">{replyPreviewText}</span>
+          </button>
         )}
 
         {attachment && attachment.isImage && (
           <button
             type="button"
             className="message-image-wrap"
-            onClick={() => onImageClick(assetUrl, attachment.fileName)}
+            onClick={() => {
+              if (!suppressClickRef.current) {
+                onImageClick(assetUrl, attachment.fileName);
+              }
+            }}
             title="Click to enlarge"
           >
             <img
@@ -141,6 +285,18 @@ export function MessageBubble({
           {renderGroupReceipt()}
         </div>
       </div>
+
+      {!isOwnMessage && (
+        <button
+          type="button"
+          className="bubble-reply-btn"
+          onClick={() => onReply(message)}
+          title="Reply (or drag message)"
+          aria-label="Reply to message"
+        >
+          <Reply size={15} />
+        </button>
+      )}
     </div>
   );
 }

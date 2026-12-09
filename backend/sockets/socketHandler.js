@@ -10,6 +10,23 @@ const {
   isUserOnline
 } = require("./presenceStore");
 
+const buildReplySnapshot = async (Model, filter) => {
+  const target = await Model.findOne(filter)
+    .populate("sender", "name")
+    .select("sender message attachment")
+    .lean();
+
+  if (!target) return null;
+
+  return {
+    messageId: target._id,
+    senderId: target.sender?._id || target.sender,
+    senderName: target.sender?.name || "User",
+    message: (target.message || "").slice(0, 300),
+    attachment: target.attachment || null
+  };
+};
+
 const registerSocketHandlers = (io) => {
   // Authenticate every socket handshake via JWT
   io.use((socket, next) => {
@@ -134,7 +151,13 @@ const registerSocketHandlers = (io) => {
     // 3. SEND PRIVATE MESSAGE (WITH RECONNECTION DEDUPLICATION)
     socket.on("sendMessage", async (data, ack) => {
       try {
-        const { receiver, message = "", attachment = null, clientMessageId } = data || {};
+        const {
+          receiver,
+          message = "",
+          attachment = null,
+          clientMessageId,
+          replyToMessageId
+        } = data || {};
         const trimmedMessage = typeof message === "string" ? message.trim() : "";
         const validAttachment = sanitizeAttachment(attachment);
 
@@ -179,6 +202,17 @@ const registerSocketHandlers = (io) => {
           }
         }
 
+        const replyTo =
+          replyToMessageId && isValidObjectId(replyToMessageId)
+            ? await buildReplySnapshot(Message, {
+                _id: replyToMessageId,
+                $or: [
+                  { sender: userId, receiver },
+                  { sender: receiver, receiver: userId }
+                ]
+              })
+            : null;
+
         let newMessage;
         try {
           newMessage = await Message.create({
@@ -186,6 +220,7 @@ const registerSocketHandlers = (io) => {
             receiver,
             message: trimmedMessage,
             attachment: validAttachment,
+            replyTo,
             ...(normalizedClientId ? { clientMessageId: normalizedClientId } : {})
           });
         } catch (createErr) {
@@ -256,7 +291,13 @@ const registerSocketHandlers = (io) => {
     // 5. SEND GROUP MESSAGE (WITH RECONNECTION DEDUPLICATION)
     socket.on("sendGroupMessage", async (data, ack) => {
       try {
-        const { groupId, message = "", attachment = null, clientMessageId } = data || {};
+        const {
+          groupId,
+          message = "",
+          attachment = null,
+          clientMessageId,
+          replyToMessageId
+        } = data || {};
         const trimmedMessage = typeof message === "string" ? message.trim() : "";
         const validAttachment = sanitizeAttachment(attachment);
 
@@ -311,6 +352,14 @@ const registerSocketHandlers = (io) => {
           }
         }
 
+        const replyTo =
+          replyToMessageId && isValidObjectId(replyToMessageId)
+            ? await buildReplySnapshot(GroupMessage, {
+                _id: replyToMessageId,
+                group: groupId
+              })
+            : null;
+
         let createdMessage;
         try {
           createdMessage = await GroupMessage.create({
@@ -318,6 +367,7 @@ const registerSocketHandlers = (io) => {
             sender: userId,
             message: trimmedMessage,
             attachment: validAttachment,
+            replyTo,
             deliveredTo: [userId],
             readBy: [userId],
             ...(normalizedClientId ? { clientMessageId: normalizedClientId } : {})

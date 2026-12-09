@@ -1,16 +1,20 @@
 import { useEffect, useRef, useState } from "react";
-import { FileText, Paperclip, Send, X } from "lucide-react";
-import type { Attachment } from "../types/chat";
+import { FileText, Paperclip, Reply, Send, X } from "lucide-react";
+import type { Attachment, GroupMessage, PrivateMessage } from "../types/chat";
 import { getAssetUrl } from "../services/api";
-import { formatFileSize } from "../utils/formatters";
+import { formatFileSize, getId } from "../utils/formatters";
 
 interface MessageInputProps {
   disabled: boolean;
   uploading: boolean;
   pendingAttachment: Attachment | null;
+  replyingTo: PrivateMessage | GroupMessage | null;
+  currentUserId: string;
+  replyPartnerName?: string;
   onSelectFile: (file: File) => void;
   onFileError?: (message: string) => void;
   onClearAttachment: () => void;
+  onCancelReply: () => void;
   onSendMessage: (text: string) => void;
   onTypingChange: (isTyping: boolean) => void;
 }
@@ -19,17 +23,28 @@ export function MessageInput({
   disabled,
   uploading,
   pendingAttachment,
+  replyingTo,
+  currentUserId,
+  replyPartnerName,
   onSelectFile,
   onFileError,
   onClearAttachment,
+  onCancelReply,
   onSendMessage,
   onTypingChange
 }: MessageInputProps) {
   const [text, setText] = useState("");
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const textInputRef = useRef<HTMLInputElement | null>(null);
   const typingTimeoutRef = useRef<number | null>(null);
   const isTypingRef = useRef(false);
   const lastTypingEmitRef = useRef(0);
+
+  useEffect(() => {
+    if (replyingTo) {
+      textInputRef.current?.focus();
+    }
+  }, [replyingTo]);
 
   const stopTypingSignal = () => {
     if (typingTimeoutRef.current) {
@@ -103,8 +118,47 @@ export function MessageInput({
 
   const canSend = !disabled && !uploading && (text.trim().length > 0 || Boolean(pendingAttachment));
 
+  const replyAuthor = replyingTo
+    ? getId(replyingTo.sender) === currentUserId
+      ? "You"
+      : typeof replyingTo.sender === "object" && replyingTo.sender?.name
+        ? replyingTo.sender.name
+        : replyPartnerName || "User"
+    : "";
+
+  const replySummary = replyingTo
+    ? replyingTo.message?.trim()
+      ? replyingTo.message
+      : replyingTo.attachment
+        ? replyingTo.attachment.isImage
+          ? "📷 Photo"
+          : `📎 ${replyingTo.attachment.fileName}`
+        : "Message"
+    : "";
+
   return (
     <div className="message-input-wrapper">
+      {replyingTo && (
+        <div className="reply-preview-bar">
+          <div className="reply-preview-icon">
+            <Reply size={16} />
+          </div>
+          <div className="reply-preview-body">
+            <span className="reply-preview-author">Replying to {replyAuthor}</span>
+            <span className="reply-preview-text">{replySummary}</span>
+          </div>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={onCancelReply}
+            title="Cancel reply"
+            aria-label="Cancel reply"
+          >
+            <X size={16} />
+          </button>
+        </div>
+      )}
+
       {pendingAttachment && (
         <div className="attachment-preview-bar">
           {pendingAttachment.isImage ? (
@@ -159,6 +213,7 @@ export function MessageInput({
         </button>
 
         <input
+          ref={textInputRef}
           type="text"
           className="message-text-input"
           placeholder={

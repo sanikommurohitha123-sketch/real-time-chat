@@ -15,6 +15,7 @@ import type {
   Group,
   GroupMessage,
   PrivateMessage,
+  ReplyPreview,
   SearchResults,
   User
 } from "../types/chat";
@@ -88,8 +89,10 @@ function Dashboard() {
   >({});
   const typingExpireTimers = useRef<Record<string, number>>({});
 
-  // Attachments & modals
+  // Attachments, replies & modals
   const [pendingAttachment, setPendingAttachment] = useState<Attachment | null>(null);
+  const [replyingTo, setReplyingTo] = useState<AnyMessage | null>(null);
+  const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
   const [uploadingFile, setUploadingFile] = useState(false);
   const [showCreateGroup, setShowCreateGroup] = useState(false);
   const [showGroupSettings, setShowGroupSettings] = useState(false);
@@ -625,6 +628,7 @@ function Dashboard() {
     setMessages([]);
     setLoadingMessages(user._id !== selectedUser?._id);
     setPendingAttachment(null);
+    setReplyingTo(null);
     setError("");
   };
 
@@ -634,7 +638,19 @@ function Dashboard() {
     setMessages([]);
     setLoadingMessages(group._id !== selectedGroup?._id);
     setPendingAttachment(null);
+    setReplyingTo(null);
     setError("");
+  };
+
+  const handleJumpToMessage = (messageId: string) => {
+    const el = document.querySelector(`[data-message-id="${messageId}"]`);
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      setHighlightedMessageId(messageId);
+      window.setTimeout(() => {
+        setHighlightedMessageId((prev) => (prev === messageId ? null : prev));
+      }, 1500);
+    }
   };
 
   const handleSelectFile = async (file: File) => {
@@ -688,15 +704,33 @@ function Dashboard() {
   const handleSendMessage = (text: string) => {
     const clientMessageId = createClientMessageId();
     const attachmentToSend = pendingAttachment;
+    const replyTarget = replyingTo;
     setPendingAttachment(null);
+    setReplyingTo(null);
     setError("");
+
+    const optimisticReplyTo: ReplyPreview | null = replyTarget
+      ? {
+          messageId: replyTarget._id,
+          senderId: getId(replyTarget.sender),
+          senderName:
+            getId(replyTarget.sender) === currentUserId
+              ? currentUser?.name || "You"
+              : typeof replyTarget.sender === "object" && replyTarget.sender?.name
+                ? replyTarget.sender.name
+                : selectedUser?.name || "Member",
+          message: replyTarget.message || "",
+          attachment: replyTarget.attachment || null
+        }
+      : null;
 
     if (selectedUser) {
       const payload = {
         receiver: selectedUser._id,
         message: text,
         attachment: attachmentToSend,
-        clientMessageId
+        clientMessageId,
+        ...(replyTarget ? { replyToMessageId: replyTarget._id } : {})
       };
 
       const optimistic: PrivateMessage = {
@@ -706,6 +740,7 @@ function Dashboard() {
         receiver: selectedUser._id,
         message: text,
         attachment: attachmentToSend,
+        replyTo: optimisticReplyTo,
         delivered: false,
         read: false,
         createdAt: new Date().toISOString(),
@@ -743,7 +778,8 @@ function Dashboard() {
         groupId: selectedGroup._id,
         message: text,
         attachment: attachmentToSend,
-        clientMessageId
+        clientMessageId,
+        ...(replyTarget ? { replyToMessageId: replyTarget._id } : {})
       };
 
       const optimistic: GroupMessage = {
@@ -753,6 +789,7 @@ function Dashboard() {
         sender: currentUser || currentUserId,
         message: text,
         attachment: attachmentToSend,
+        replyTo: optimisticReplyTo,
         readBy: [currentUserId],
         createdAt: new Date().toISOString(),
         pending: true
@@ -964,11 +1001,15 @@ function Dashboard() {
                       )}
                       <MessageBubble
                         message={msg}
+                        currentUserId={currentUserId}
                         isOwnMessage={isOwn}
                         isGroupChat={Boolean(selectedGroup)}
+                        isHighlighted={highlightedMessageId === msg._id}
                         onImageClick={(url, fileName) =>
                           setLightbox({ url, fileName })
                         }
+                        onReply={(targetMsg) => setReplyingTo(targetMsg)}
+                        onJumpToMessage={handleJumpToMessage}
                       />
                     </Fragment>
                   );
@@ -997,9 +1038,13 @@ function Dashboard() {
               disabled={false}
               uploading={uploadingFile}
               pendingAttachment={pendingAttachment}
+              replyingTo={replyingTo}
+              currentUserId={currentUserId}
+              replyPartnerName={selectedUser?.name}
               onSelectFile={handleSelectFile}
               onFileError={(msg) => setError(msg)}
               onClearAttachment={() => setPendingAttachment(null)}
+              onCancelReply={() => setReplyingTo(null)}
               onSendMessage={handleSendMessage}
               onTypingChange={handleTypingChange}
             />
