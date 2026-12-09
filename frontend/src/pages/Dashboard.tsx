@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { MessageSquare, WifiOff } from "lucide-react";
+import { ChevronDown, ChevronUp, MessageSquare, Search, WifiOff, X } from "lucide-react";
 import { ChatHeader } from "../components/ChatHeader";
 import { CreateGroupModal } from "../components/CreateGroupModal";
 import { GroupSettingsModal } from "../components/GroupSettingsModal";
@@ -79,6 +79,9 @@ function Dashboard() {
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<SearchResults | null>(null);
+  const [showChatSearch, setShowChatSearch] = useState(false);
+  const [chatSearchQuery, setChatSearchQuery] = useState("");
+  const [activeMatchIndex, setActiveMatchIndex] = useState(0);
   const [error, setError] = useState("");
   const [isConnected, setIsConnected] = useState(socket.connected);
 
@@ -103,6 +106,7 @@ function Dashboard() {
   const selectedUserRef = useRef<User | null>(null);
   const selectedGroupRef = useRef<Group | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const pendingJumpMessageIdRef = useRef<string | null>(null);
   const pendingOutboxRef = useRef<
     Map<
       string,
@@ -622,27 +626,7 @@ function Dashboard() {
   }, [selectedGroupId]);
 
 
-  const openPrivateChat = (user: User) => {
-    setSelectedUser(user);
-    setSelectedGroup(null);
-    setMessages([]);
-    setLoadingMessages(user._id !== selectedUser?._id);
-    setPendingAttachment(null);
-    setReplyingTo(null);
-    setError("");
-  };
-
-  const openGroupChat = (group: Group) => {
-    setSelectedGroup(group);
-    setSelectedUser(null);
-    setMessages([]);
-    setLoadingMessages(group._id !== selectedGroup?._id);
-    setPendingAttachment(null);
-    setReplyingTo(null);
-    setError("");
-  };
-
-  const handleJumpToMessage = (messageId: string) => {
+  const handleJumpToMessage = useCallback((messageId: string) => {
     const el = document.querySelector(`[data-message-id="${messageId}"]`);
     if (el) {
       el.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -650,6 +634,50 @@ function Dashboard() {
       window.setTimeout(() => {
         setHighlightedMessageId((prev) => (prev === messageId ? null : prev));
       }, 1500);
+    }
+  }, []);
+
+  const openPrivateChat = (user: User, jumpToMessageId?: string) => {
+    const isSameChat = user._id === selectedUser?._id && !selectedGroup;
+    setSelectedUser(user);
+    setSelectedGroup(null);
+    if (!isSameChat) {
+      setMessages([]);
+      setLoadingMessages(true);
+    }
+    setPendingAttachment(null);
+    setReplyingTo(null);
+    setShowChatSearch(false);
+    setChatSearchQuery("");
+    setError("");
+    if (jumpToMessageId) {
+      if (isSameChat) {
+        handleJumpToMessage(jumpToMessageId);
+      } else {
+        pendingJumpMessageIdRef.current = jumpToMessageId;
+      }
+    }
+  };
+
+  const openGroupChat = (group: Group, jumpToMessageId?: string) => {
+    const isSameChat = group._id === selectedGroup?._id && !selectedUser;
+    setSelectedGroup(group);
+    setSelectedUser(null);
+    if (!isSameChat) {
+      setMessages([]);
+      setLoadingMessages(true);
+    }
+    setPendingAttachment(null);
+    setReplyingTo(null);
+    setShowChatSearch(false);
+    setChatSearchQuery("");
+    setError("");
+    if (jumpToMessageId) {
+      if (isSameChat) {
+        handleJumpToMessage(jumpToMessageId);
+      } else {
+        pendingJumpMessageIdRef.current = jumpToMessageId;
+      }
     }
   };
 
@@ -675,7 +703,7 @@ function Dashboard() {
 
   useEffect(() => {
     const trimmed = searchQuery.trim();
-    if (trimmed.length < 2) {
+    if (trimmed.length < 1) {
       return;
     }
 
@@ -916,10 +944,44 @@ function Dashboard() {
     return "";
   }, [selectedUser, selectedGroup, typingUsers, groupTypingUsers]);
 
-  // Auto-scroll to bottom on new messages or typing indicator
+  // Auto-scroll to bottom on new messages or typing indicator, or jump to target search match
   useEffect(() => {
+    if (pendingJumpMessageIdRef.current && !loadingMessages && messages.length > 0) {
+      const targetId = pendingJumpMessageIdRef.current;
+      pendingJumpMessageIdRef.current = null;
+      window.setTimeout(() => handleJumpToMessage(targetId), 60);
+      return;
+    }
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages.length, selectedUser?._id, selectedGroup?._id, activeTypingText]);
+  }, [
+    messages.length,
+    loadingMessages,
+    selectedUser?._id,
+    selectedGroup?._id,
+    activeTypingText,
+    handleJumpToMessage
+  ]);
+
+  const chatSearchMatches = useMemo(() => {
+    const q = chatSearchQuery.trim().toLowerCase();
+    if (!q) return [];
+    return messages
+      .filter(
+        (m) =>
+          (m.message || "").toLowerCase().includes(q) ||
+          (m.attachment?.fileName || "").toLowerCase().includes(q)
+      )
+      .map((m) => m._id);
+  }, [messages, chatSearchQuery]);
+
+  const stepChatSearchMatch = (direction: -1 | 1) => {
+    if (chatSearchMatches.length === 0) return;
+    const nextIdx =
+      (activeMatchIndex + direction + chatSearchMatches.length) %
+      chatSearchMatches.length;
+    setActiveMatchIndex(nextIdx);
+    handleJumpToMessage(chatSearchMatches[nextIdx]);
+  };
 
   const hasActiveChat = Boolean(selectedUser || selectedGroup);
 
@@ -932,7 +994,7 @@ function Dashboard() {
         selectedUserId={selectedUser?._id || null}
         selectedGroupId={selectedGroup?._id || null}
         searchQuery={searchQuery}
-        searchResults={searchQuery.trim().length >= 2 ? searchResults : null}
+        searchResults={searchQuery.trim().length >= 1 ? searchResults : null}
         loadingUsers={loadingUsers}
         loadingGroups={loadingGroups}
         isConnected={isConnected}
@@ -967,12 +1029,84 @@ function Dashboard() {
               selectedUser={selectedUser}
               selectedGroup={selectedGroup}
               typingText={activeTypingText}
+              showChatSearch={showChatSearch}
+              onToggleChatSearch={() => {
+                setShowChatSearch((prev) => !prev);
+                setChatSearchQuery("");
+                setActiveMatchIndex(0);
+              }}
               onBackMobile={() => {
                 setSelectedUser(null);
                 setSelectedGroup(null);
               }}
               onOpenGroupSettings={() => setShowGroupSettings(true)}
             />
+
+            {showChatSearch && (
+              <div className="chat-search-bar">
+                <Search size={15} className="chat-search-icon" />
+                <input
+                  type="text"
+                  placeholder="Search in this conversation..."
+                  value={chatSearchQuery}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setChatSearchQuery(val);
+                    setActiveMatchIndex(0);
+                    const q = val.trim().toLowerCase();
+                    if (q) {
+                      const first = messages.find(
+                        (m) =>
+                          (m.message || "").toLowerCase().includes(q) ||
+                          (m.attachment?.fileName || "").toLowerCase().includes(q)
+                      );
+                      if (first) handleJumpToMessage(first._id);
+                    }
+                  }}
+                  autoFocus
+                />
+                {chatSearchQuery.trim() && (
+                  <span className="chat-search-count">
+                    {chatSearchMatches.length > 0
+                      ? `${activeMatchIndex + 1} / ${chatSearchMatches.length}`
+                      : "0 / 0"}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  className="icon-btn small-icon-btn"
+                  onClick={() => stepChatSearchMatch(-1)}
+                  disabled={chatSearchMatches.length === 0}
+                  title="Previous match"
+                  aria-label="Previous match"
+                >
+                  <ChevronUp size={16} />
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn small-icon-btn"
+                  onClick={() => stepChatSearchMatch(1)}
+                  disabled={chatSearchMatches.length === 0}
+                  title="Next match"
+                  aria-label="Next match"
+                >
+                  <ChevronDown size={16} />
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn small-icon-btn"
+                  onClick={() => {
+                    setShowChatSearch(false);
+                    setChatSearchQuery("");
+                    setActiveMatchIndex(0);
+                  }}
+                  title="Close search"
+                  aria-label="Close search"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            )}
 
             <div className="messages-container">
               {loadingMessages ? (

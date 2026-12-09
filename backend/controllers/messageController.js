@@ -241,7 +241,11 @@ const searchConversations = async (req, res, next) => {
         .lean(),
       Message.find({
         $or: [{ sender: loggedInUserId }, { receiver: loggedInUserId }],
-        message: regex
+        $and: [
+          {
+            $or: [{ message: regex }, { "attachment.fileName": regex }]
+          }
+        ]
       })
         .sort({ createdAt: -1 })
         .limit(20)
@@ -253,7 +257,7 @@ const searchConversations = async (req, res, next) => {
     const userGroupIds = await Group.find({ members: loggedInUserId }).distinct("_id");
     const groupMessages = await GroupMessage.find({
       group: { $in: userGroupIds },
-      message: regex
+      $or: [{ message: regex }, { "attachment.fileName": regex }]
     })
       .sort({ createdAt: -1 })
       .limit(20)

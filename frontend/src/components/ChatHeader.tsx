@@ -1,4 +1,4 @@
-import { ArrowLeft, Settings, Users } from "lucide-react";
+import { ArrowLeft, Search, Settings, Users } from "lucide-react";
 import type { Group, User } from "../types/chat";
 import { formatLastSeen } from "../utils/formatters";
 import { Avatar } from "./Avatar";
@@ -7,6 +7,8 @@ interface ChatHeaderProps {
   selectedUser: User | null;
   selectedGroup: Group | null;
   typingText: string;
+  showChatSearch: boolean;
+  onToggleChatSearch: () => void;
   onBackMobile: () => void;
   onOpenGroupSettings: () => void;
 }
@@ -15,6 +17,8 @@ export function ChatHeader({
   selectedUser,
   selectedGroup,
   typingText,
+  showChatSearch,
+  onToggleChatSearch,
   onBackMobile,
   onOpenGroupSettings
 }: ChatHeaderProps) {
@@ -51,24 +55,38 @@ export function ChatHeader({
 
         <div className="chat-header-info">
           <h3>{title}</h3>
-          <span className={`chat-subtitle ${typingText ? "typing-active" : selectedUser?.isOnline ? "online-active" : ""}`}>
+          <span
+            className={`chat-subtitle ${typingText ? "typing-active" : selectedUser?.isOnline ? "online-active" : ""}`}
+          >
             {subtitle}
           </span>
         </div>
       </div>
 
-      {selectedGroup && (
+      <div className="chat-header-actions">
         <button
           type="button"
-          className="header-action-btn"
-          onClick={onOpenGroupSettings}
-          title="Group info & members"
+          className={`icon-btn ${showChatSearch ? "active-icon-btn" : ""}`}
+          onClick={onToggleChatSearch}
+          title="Search in conversation"
+          aria-label="Search in conversation"
         >
-          <Users size={16} />
-          <span className="hide-on-xs">Manage</span>
-          <Settings size={15} />
+          <Search size={19} />
         </button>
-      )}
+
+        {selectedGroup && (
+          <button
+            type="button"
+            className="header-action-btn"
+            onClick={onOpenGroupSettings}
+            title="Group info & members"
+          >
+            <Users size={16} />
+            <span className="hide-on-xs">Manage</span>
+            <Settings size={15} />
+          </button>
+        )}
+      </div>
     </header>
   );
 }

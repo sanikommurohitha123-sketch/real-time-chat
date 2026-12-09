@@ -455,6 +455,58 @@
   background: var(--bg-app);
 }
 
+.chat-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.active-icon-btn {
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.chat-search-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.chat-search-icon {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.chat-search-bar input {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-muted);
+  font-size: 13.5px;
+  outline: none;
+}
+
+.chat-search-bar input:focus {
+  border-color: var(--primary);
+  background: #ffffff;
+}
+
+.chat-search-count {
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.small-icon-btn {
+  width: 30px;
+  height: 30px;
+}
+
 /* Messages */
 .messages-container {
   flex: 1;

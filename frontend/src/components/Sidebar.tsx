@@ -16,8 +16,8 @@ interface SidebarProps {
   isConnected: boolean;
   typingUsers: Record<string, boolean>;
   onSearchChange: (value: string) => void;
-  onSelectUser: (user: User) => void;
-  onSelectGroup: (group: Group) => void;
+  onSelectUser: (user: User, jumpToMessageId?: string) => void;
+  onSelectGroup: (group: Group, jumpToMessageId?: string) => void;
   onOpenCreateGroup: () => void;
   onLogout: () => void;
 }
@@ -209,7 +209,7 @@ export function Sidebar({
           );
         })}
 
-        {normalizedSearch.length >= 2 &&
+        {normalizedSearch.length >= 1 &&
           searchResults &&
           (searchResults.privateMessages.length > 0 ||
             searchResults.groupMessages.length > 0) && (
@@ -231,12 +231,18 @@ export function Sidebar({
                 const partner = users.find((u) => u._id === partnerId);
                 if (!partner) return null;
 
+                const preview = msg.message?.trim()
+                  ? msg.message
+                  : msg.attachment
+                    ? `📎 ${msg.attachment.fileName}`
+                    : "";
+
                 return (
                   <button
                     type="button"
                     key={msg._id}
                     className="conversation-item"
-                    onClick={() => onSelectUser(partner)}
+                    onClick={() => onSelectUser(partner, msg._id)}
                   >
                     <Avatar name={partner.name} isOnline={partner.isOnline} size="sm" />
                     <div className="conversation-main">
@@ -247,7 +253,7 @@ export function Sidebar({
                         </span>
                       </div>
                       <div className="conversation-bottom">
-                        <span className="conversation-preview">{msg.message}</span>
+                        <span className="conversation-preview">{preview}</span>
                       </div>
                     </div>
                   </button>
@@ -259,12 +265,18 @@ export function Sidebar({
                 const group = groups.find((g) => g._id === grpId);
                 if (!group) return null;
 
+                const preview = msg.message?.trim()
+                  ? msg.message
+                  : msg.attachment
+                    ? `📎 ${msg.attachment.fileName}`
+                    : "";
+
                 return (
                   <button
                     type="button"
                     key={msg._id}
                     className="conversation-item"
-                    onClick={() => onSelectGroup(group)}
+                    onClick={() => onSelectGroup(group, msg._id)}
                   >
                     <Avatar name={group.name} isGroup size="sm" />
                     <div className="conversation-main">
@@ -276,7 +288,7 @@ export function Sidebar({
                       </div>
                       <div className="conversation-bottom">
                         <span className="conversation-preview">
-                          {msg.sender?.name}: {msg.message}
+                          {msg.sender?.name}: {preview}
                         </span>
                       </div>
                     </div>
