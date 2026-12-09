@@ -27,7 +27,7 @@ const io = new Server(server, {
     }
 });
 
-// JWT authentication
+// JWT Authentication
 io.use((socket, next) => {
     try {
         const token = socket.handshake.auth.token;
@@ -49,7 +49,7 @@ io.use((socket, next) => {
     }
 });
 
-// API routes
+// API Routes
 app.use("/api/auth", require("./routes/authRoutes"));
 app.use("/api/messages", require("./routes/messageRoutes"));
 app.use("/api/groups", require("./routes/groupRoutes"));
@@ -59,14 +59,18 @@ app.get("/", (req, res) => {
     res.send("Chat application backend is running");
 });
 
-// Track connected users
+// Connected users
 const connectedUsers = new Map();
+
+// =================================
+// SOCKET CONNECTION
+// =================================
 
 io.on("connection", (socket) => {
 
     console.log("User connected:", socket.id);
 
-    // 1. Join personal room
+    // 1. JOIN PERSONAL ROOM
     socket.on("joinRoom", async () => {
         try {
             const userId = socket.userId;
@@ -98,8 +102,10 @@ io.on("connection", (socket) => {
         }
     });
 
-    // 2. Typing
-    socket.on("typing", ({ receiver }) => {
+    // 2. TYPING
+    socket.on("typing", (data) => {
+        const { receiver } = data;
+
         if (!receiver) return;
 
         io.to(receiver).emit("userTyping", {
@@ -107,8 +113,10 @@ io.on("connection", (socket) => {
         });
     });
 
-    // 3. Stop typing
-    socket.on("stopTyping", ({ receiver }) => {
+    // 3. STOP TYPING
+    socket.on("stopTyping", (data) => {
+        const { receiver } = data;
+
         if (!receiver) return;
 
         io.to(receiver).emit("userStoppedTyping", {
@@ -116,13 +124,17 @@ io.on("connection", (socket) => {
         });
     });
 
-    // 4. Send private message
+    // 4. SEND PRIVATE MESSAGE
     socket.on("sendMessage", async (data) => {
         try {
             const sender = socket.userId;
             const { receiver, message } = data;
 
-            if (!receiver || !message || !message.trim()) {
+            if (
+                !receiver ||
+                !message ||
+                !message.trim()
+            ) {
                 socket.emit("messageError", {
                     message: "Receiver and message are required"
                 });
@@ -147,7 +159,7 @@ io.on("connection", (socket) => {
                 newMessage
             );
 
-            console.log("Message sent:", newMessage._id);
+            console.log("Private message sent:", newMessage._id);
 
         } catch (error) {
             console.log("Message error:", error.message);
@@ -158,7 +170,7 @@ io.on("connection", (socket) => {
         }
     });
 
-    // 5. Join group
+    // 5. JOIN GROUP
     socket.on("joinGroup", async (groupId) => {
         try {
             const group = await Group.findById(groupId);
@@ -183,20 +195,27 @@ io.on("connection", (socket) => {
 
             socket.join(`group_${groupId}`);
 
-            console.log("Joined group:", groupId);
+            console.log(
+                "User joined group:",
+                socket.userId,
+                groupId
+            );
 
         } catch (error) {
             console.log("Join group error:", error.message);
         }
     });
 
-    // 6. Send group message
+    // 6. SEND GROUP MESSAGE
     socket.on("sendGroupMessage", async (data) => {
         try {
             const { groupId, message } = data;
             const sender = socket.userId;
 
             if (!groupId || !message || !message.trim()) {
+                socket.emit("groupError", {
+                    message: "Group ID and message are required"
+                });
                 return;
             }
 
@@ -215,7 +234,7 @@ io.on("connection", (socket) => {
 
             if (!isMember) {
                 socket.emit("groupError", {
-                    message: "Not a group member"
+                    message: "You are not a group member"
                 });
                 return;
             }
@@ -239,21 +258,25 @@ io.on("connection", (socket) => {
 
         } catch (error) {
             console.log("Group message error:", error.message);
+
+            socket.emit("groupError", {
+                message: "Unable to send group message"
+            });
         }
     });
 
-    // 7. Message delivered
+    // 7. MESSAGE DELIVERED
     socket.on("messageDelivered", async (messageId) => {
         try {
             const message = await Message.findById(messageId);
 
             if (!message) return;
 
-            if (socket.userId !== message.receiver.toString()) {
+            if (
+                socket.userId !== message.receiver.toString()
+            ) {
                 return;
             }
-
-            if (message.delivered) return;
 
             message.delivered = true;
             await message.save();
@@ -261,29 +284,31 @@ io.on("connection", (socket) => {
             io.to(message.sender.toString()).emit(
                 "messageStatus",
                 {
-                    messageId: message._id.toString(),
+                    messageId: message._id,
                     delivered: true,
                     read: message.read
                 }
             );
+
+            console.log("Message delivered:", messageId);
 
         } catch (error) {
             console.log("Delivery error:", error.message);
         }
     });
 
-    // 8. Message read
+    // 8. MESSAGE READ
     socket.on("messageRead", async (messageId) => {
         try {
             const message = await Message.findById(messageId);
 
             if (!message) return;
 
-            if (socket.userId !== message.receiver.toString()) {
+            if (
+                socket.userId !== message.receiver.toString()
+            ) {
                 return;
             }
-
-            if (message.read) return;
 
             message.delivered = true;
             message.read = true;
@@ -293,19 +318,23 @@ io.on("connection", (socket) => {
             io.to(message.sender.toString()).emit(
                 "messageStatus",
                 {
-                    messageId: message._id.toString(),
+                    messageId: message._id,
                     delivered: true,
                     read: true
                 }
             );
+
+            console.log("Message read:", messageId);
 
         } catch (error) {
             console.log("Read error:", error.message);
         }
     });
 
-    // 9. Disconnect
+    // 9. DISCONNECT
     socket.on("disconnect", async () => {
+        console.log("User disconnected:", socket.id);
+
         try {
             const userId = socket.userId;
             const userSockets = connectedUsers.get(userId);
@@ -314,6 +343,7 @@ io.on("connection", (socket) => {
 
             userSockets.delete(socket.id);
 
+            // Other devices may still be connected
             if (userSockets.size === 0) {
                 connectedUsers.delete(userId);
 
@@ -336,7 +366,10 @@ io.on("connection", (socket) => {
 
 });
 
-// MongoDB connection
+// =================================
+// MONGODB CONNECTION
+// =================================
+
 mongoose.connect(process.env.MONGO_URI, {
     dbName: "chatapp"
 })
@@ -349,6 +382,9 @@ mongoose.connect(process.env.MONGO_URI, {
         console.log(`Server running on port ${PORT}`);
     });
 })
-.catch(error => {
-    console.log("MongoDB error:", error.message);
+.catch((error) => {
+    console.error(
+        "MongoDB connection error:",
+        error.message
+    );
 });
