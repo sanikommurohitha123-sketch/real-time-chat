@@ -1,7 +1,6 @@
 const bcrypt = require("bcryptjs");
 const crypto = require("crypto");
 const jwt = require("jsonwebtoken");
-const nodemailer = require("nodemailer");
 const User = require("../models/User");
 const AppError = require("../utils/AppError");
 const { isValidEmail } = require("../utils/validators");
@@ -20,99 +19,6 @@ const getClientBaseUrl = (req) => {
     return configured[0];
   }
   return reqOrigin || "http://localhost:5173";
-};
-
-const buildResetEmailHtml = (name, resetUrl) =>
-  `<p>Hi ${name},</p><p>We received a request to reset your Real-Time Chat password. Click the link below to choose a new password (valid for 15 minutes):</p><p><a href="${resetUrl}">${resetUrl}</a></p><p>If you didn't request this, you can safely ignore this email.</p>`;
-
-const hasEmailProvider = () =>
-  Boolean(
-    process.env.BREVO_API_KEY ||
-      process.env.RESEND_API_KEY ||
-      (process.env.SMTP_USER && process.env.SMTP_PASS)
-  );
-
-const sendResetEmail = async ({ to, name, resetUrl }) => {
-  const subject = "Reset your Real-Time Chat password";
-  const html = buildResetEmailHtml(name, resetUrl);
-
-  // 1. Prefer HTTPS email APIs (works on Render free tier where outbound SMTP ports are blocked)
-  if (process.env.BREVO_API_KEY) {
-    const emailFromRaw = process.env.EMAIL_FROM || "";
-    const matched = emailFromRaw.match(/<([^>]+)>/);
-    const senderEmail =
-      process.env.EMAIL_FROM_ADDRESS ||
-      process.env.SMTP_USER ||
-      (matched ? matched[1] : emailFromRaw) ||
-      "";
-    if (!senderEmail) {
-      throw new Error("EMAIL_FROM_ADDRESS or SMTP_USER must be set for Brevo");
-    }
-    const senderName = process.env.EMAIL_FROM_NAME || "Real-Time Chat";
-    const response = await fetch("https://api.brevo.com/v3/smtp/email", {
-      method: "POST",
-      headers: {
-        "api-key": process.env.BREVO_API_KEY,
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
-        sender: { name: senderName, email: senderEmail },
-        to: [{ email: to, name }],
-        subject,
-        htmlContent: html
-      })
-    });
-
-    if (!response.ok) {
-      const errText = await response.text().catch(() => "");
-      throw new Error(`Brevo API error (${response.status}): ${errText}`);
-    }
-    return true;
-  }
-
-  if (process.env.RESEND_API_KEY) {
-    const from = process.env.EMAIL_FROM || "Real-Time Chat <onboarding@resend.dev>";
-    const response = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({ from, to: [to], subject, html })
-    });
-
-    if (!response.ok) {
-      const errText = await response.text().catch(() => "");
-      throw new Error(`Resend API error (${response.status}): ${errText}`);
-    }
-    return true;
-  }
-
-  // 2. SMTP fallback (works locally or on hosts allowing outbound ports 465/587)
-  if (process.env.SMTP_USER && process.env.SMTP_PASS) {
-    const port = Number(process.env.SMTP_PORT) || 587;
-    const transporter = nodemailer.createTransport({
-      host: process.env.SMTP_HOST || "smtp.gmail.com",
-      port,
-      secure: port === 465,
-      auth: {
-        user: process.env.SMTP_USER,
-        pass: process.env.SMTP_PASS
-      },
-      connectionTimeout: 10000,
-      greetingTimeout: 10000
-    });
-
-    await transporter.sendMail({
-      from: process.env.EMAIL_FROM || `Real-Time Chat <${process.env.SMTP_USER}>`,
-      to,
-      subject,
-      html
-    });
-    return true;
-  }
-
-  return false;
 };
 
 const signToken = (userId) =>
@@ -254,16 +160,9 @@ const forgotPassword = async (req, res, next) => {
 
     const resetUrl = `${getClientBaseUrl(req)}/reset-password?token=${rawToken}`;
 
-    if (hasEmailProvider()) {
-      await sendResetEmail({ to: user.email, name: user.name, resetUrl });
-      return res.status(200).json({
-        message: "If an account with that email exists, a password reset link has been sent to your email."
-      });
-    }
-
     console.log(`Password reset link for ${user.email}: ${resetUrl}`);
     return res.status(200).json({
-      message: "Password reset link generated (demo mode — configure SMTP or RESEND_API_KEY for email delivery).",
+      message: "Password reset link generated. Click the link below to set a new password.",
       resetUrl
     });
   } catch (error) {
