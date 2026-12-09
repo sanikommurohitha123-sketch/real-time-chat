@@ -33,6 +33,16 @@ const userSchema = new mongoose.Schema(
     lastSeen: {
       type: Date,
       default: Date.now
+    },
+    resetPasswordToken: {
+      type: String,
+      select: false,
+      default: null
+    },
+    resetPasswordExpires: {
+      type: Date,
+      select: false,
+      default: null
     }
   },
   {
@@ -42,5 +52,6 @@ const userSchema = new mongoose.Schema(
 
 userSchema.index({ name: 1 });
 userSchema.index({ isOnline: 1 });
+userSchema.index({ resetPasswordToken: 1 });
 
 module.exports = mongoose.model("User", userSchema);

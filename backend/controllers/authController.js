@@ -1,8 +1,51 @@
 const bcrypt = require("bcryptjs");
+const crypto = require("crypto");
 const jwt = require("jsonwebtoken");
 const User = require("../models/User");
 const AppError = require("../utils/AppError");
 const { isValidEmail } = require("../utils/validators");
+
+const getClientBaseUrl = (req) => {
+  const configured = (process.env.CLIENT_ORIGIN || "")
+    .split(",")
+    .map((o) => o.trim().replace(/\/$/, ""))
+    .filter((o) => o && o !== "*");
+
+  const reqOrigin = String(req.headers.origin || "").replace(/\/$/, "");
+  if (reqOrigin && configured.includes(reqOrigin)) {
+    return reqOrigin;
+  }
+  if (configured.length > 0) {
+    return configured[0];
+  }
+  return reqOrigin || "http://localhost:5173";
+};
+
+const sendResetEmail = async ({ to, name, resetUrl }) => {
+  const apiKey = process.env.RESEND_API_KEY;
+  if (!apiKey) return false;
+
+  const from = process.env.EMAIL_FROM || "Real-Time Chat <onboarding@resend.dev>";
+  const response = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      from,
+      to: [to],
+      subject: "Reset your Real-Time Chat password",
+      html: `<p>Hi ${name},</p><p>We received a request to reset your password. Click the link below to choose a new password (valid for 15 minutes):</p><p><a href="${resetUrl}">${resetUrl}</a></p><p>If you didn't request this, you can safely ignore this email.</p>`
+    })
+  });
+
+  if (!response.ok) {
+    const errText = await response.text().catch(() => "");
+    throw new Error(`Email provider error (${response.status}): ${errText}`);
+  }
+  return true;
+};
 
 const signToken = (userId) =>
   jwt.sign({ id: userId }, process.env.JWT_SECRET, {
@@ -116,8 +159,93 @@ const getProfile = async (req, res, next) => {
   }
 };
 
+const forgotPassword = async (req, res, next) => {
+  try {
+    const { email } = req.body;
+
+    if (!email || !isValidEmail(email)) {
+      return next(new AppError("Please provide a valid email address", 400));
+    }
+
+    const normalizedEmail = email.trim().toLowerCase();
+    const user = await User.findOne({ email: normalizedEmail });
+
+    // Return generic response when email is unknown to avoid account enumeration
+    if (!user) {
+      return res.status(200).json({
+        message: "If an account with that email exists, a password reset link has been generated."
+      });
+    }
+
+    const rawToken = crypto.randomBytes(32).toString("hex");
+    const hashedToken = crypto.createHash("sha256").update(rawToken).digest("hex");
+
+    user.resetPasswordToken = hashedToken;
+    user.resetPasswordExpires = new Date(Date.now() + 15 * 60 * 1000);
+    await user.save();
+
+    const resetUrl = `${getClientBaseUrl(req)}/reset-password?token=${rawToken}`;
+
+    if (process.env.RESEND_API_KEY) {
+      await sendResetEmail({ to: user.email, name: user.name, resetUrl });
+      return res.status(200).json({
+        message: "If an account with that email exists, a password reset link has been sent to your email."
+      });
+    }
+
+    console.log(`Password reset link for ${user.email}: ${resetUrl}`);
+    return res.status(200).json({
+      message: "Password reset link generated (demo mode — configure RESEND_API_KEY for email delivery).",
+      resetUrl
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const resetPassword = async (req, res, next) => {
+  try {
+    const { token, password } = req.body;
+
+    if (!token || typeof token !== "string" || !token.trim()) {
+      return next(new AppError("Reset token is required", 400));
+    }
+
+    if (!password || String(password).length < 6) {
+      return next(new AppError("Password must be at least 6 characters", 400));
+    }
+
+    const hashedToken = crypto
+      .createHash("sha256")
+      .update(token.trim())
+      .digest("hex");
+
+    const user = await User.findOne({
+      resetPasswordToken: hashedToken,
+      resetPasswordExpires: { $gt: new Date() }
+    }).select("+resetPasswordToken +resetPasswordExpires");
+
+    if (!user) {
+      return next(new AppError("Invalid or expired password reset link", 400));
+    }
+
+    user.password = await bcrypt.hash(String(password), 10);
+    user.resetPasswordToken = null;
+    user.resetPasswordExpires = null;
+    await user.save();
+
+    res.status(200).json({
+      message: "Password reset successful. You can now sign in with your new password."
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   register,
   login,
-  getProfile
+  getProfile,
+  forgotPassword,
+  resetPassword
 };

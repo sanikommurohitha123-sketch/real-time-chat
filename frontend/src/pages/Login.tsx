@@ -60,7 +60,12 @@ function Login() {
           required
         />
 
-        <label htmlFor="login-password">Password</label>
+        <div className="label-row">
+          <label htmlFor="login-password">Password</label>
+          <Link to="/forgot-password" className="forgot-link">
+            Forgot password?
+          </Link>
+        </div>
         <div className="password-input-wrap">
           <input
             id="login-password"

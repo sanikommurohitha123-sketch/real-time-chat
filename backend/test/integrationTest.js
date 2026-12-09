@@ -92,6 +92,42 @@ async function runTests() {
     assert.ok(loginAlice.data.token);
     console.log("✓ User login passed");
 
+    // 4b. Forgot Password & Reset Password Flow
+    const forgotRes = await request("/api/auth/forgot-password", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: bobCreds.email })
+    });
+    assert.strictEqual(forgotRes.status, 200);
+    assert.ok(forgotRes.data.resetUrl);
+    const resetToken = new URL(forgotRes.data.resetUrl).searchParams.get("token");
+    assert.ok(resetToken);
+
+    const newBobPass = "updatedPass123";
+    const resetRes = await request("/api/auth/reset-password", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token: resetToken, password: newBobPass })
+    });
+    assert.strictEqual(resetRes.status, 200);
+
+    // Reusing single-use token must fail
+    const reuseRes = await request("/api/auth/reset-password", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token: resetToken, password: "anotherPass123" })
+    });
+    assert.strictEqual(reuseRes.status, 400);
+
+    // Login with updated password succeeds
+    const reloginBob = await request("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: bobCreds.email, password: newBobPass })
+    });
+    assert.strictEqual(reloginBob.status, 200);
+    console.log("✓ Forgot password & single-use reset flow passed");
+
     // 5. File Upload Check
     const formData = new FormData();
     formData.append(
